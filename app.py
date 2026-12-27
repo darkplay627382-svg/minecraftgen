@@ -2,7 +2,6 @@ import ctypes
 import math
 import random
 from fastapi import FastAPI, Query
-from fastapi.responses import PlainTextResponse
 
 app = FastAPI()
 
@@ -85,13 +84,13 @@ def noise3d(x, y, z, seed):
     x11 = l(hash3(x0, y0 + 1, z0 + 1, seed), hash3(x0 + 1, y0 + 1, z0 + 1, seed), fx)
     return l(l(x00, x10, fy), l(x01, x11, fy), fz)
 
-@app.get("/", response_class=PlainTextResponse)
-@app.get("/ping", response_class=PlainTextResponse)
+@app.get("/")
+@app.get("/ping")
 def ping():
-    return "OK"
+    return {"ok": 1}
 
-@app.get("/chunk", response_class=PlainTextResponse)
-def get_chunk(seed: int = Query(884215), cx: int = Query(0), cz: int = Query(0)):
+@app.get("/chunk")
+def get_chunk(seed: int = Query(884215), cx: int = Query(0), cz: int = Query(0), z0: int = Query(0), z1: int = Query(3)):
     g, sn = get_gen(seed)
     wx0, wz0 = cx * 16, cz * 16
 
@@ -115,6 +114,12 @@ def get_chunk(seed: int = Query(884215), cx: int = Query(0), cz: int = Query(0))
             if h < 62:
                 surf = "CL" if biome_id in (6, 7) else "GV"
                 sub = "DR" if surf == "CL" else "SA"
+
+            do_tree = (h >= 65 and tree_log and surf in ("G", "PZ") and rng.randint(1, 1000) <= tree_chance)
+            th = rng.randint(4, 6) if do_tree else 0
+
+            if not (z0 <= lz <= z1):
+                continue
 
             col = ["A"] * 184
             col[0] = "B"
@@ -156,9 +161,8 @@ def get_chunk(seed: int = Query(884215), cx: int = Query(0), cz: int = Query(0))
                         if -63 <= y <= 118:
                             col[y + 64] = "A"
 
-            if h >= 65 and tree_log and col[h + 64] in ("G", "PZ") and rng.randint(1, 1000) <= tree_chance:
+            if do_tree and col[h + 64] in ("G", "PZ"):
                 leaf = tree_log[:-1] + "V" if len(tree_log) == 2 else tree_log[:-2] + "LV"
-                th = rng.randint(4, 6)
                 for ty in range(1, th + 1):
                     if h + ty < 118:
                         col[h + ty + 64] = tree_log
@@ -170,10 +174,10 @@ def get_chunk(seed: int = Query(884215), cx: int = Query(0), cz: int = Query(0))
             for idx in range(1, 184):
                 if col[idx] != cur:
                     if cur != "A":
-                        segments.append(f"{wx}:{wz}:{start_y}:{idx - 65}:{cur}")
+                        segments.append([wx, wz, start_y, idx - 65, cur])
                     cur = col[idx]
                     start_y = idx - 64
             if cur != "A":
-                segments.append(f"{wx}:{wz}:{start_y}:119:{cur}")
+                segments.append([wx, wz, start_y, 119, cur])
 
-    return f"{cx}|{cz}|" + ";".join(segments)
+    return {"cx": cx, "cz": cz, "z0": z0, "z1": z1, "segs": segments}
