@@ -2,18 +2,13 @@ import ctypes
 import math
 import random
 from fastapi import FastAPI, Query
-
 app = FastAPI()
-
 lib = ctypes.CDLL("/usr/local/lib/libcubiomes.so")
 MC_1_21 = 28
-
 class Generator(ctypes.Structure):
-    _fields_ = [("_data", ctypes.c_byte * 65536)]
-
+fields = [("_data", ctypes.c_byte * 65536)]
 class Pos(ctypes.Structure):
-    _fields_ = [("x", ctypes.c_int), ("z", ctypes.c_int)]
-
+fields = [("x", ctypes.c_int), ("z", ctypes.c_int)]
 lib.setupGenerator.argtypes = [ctypes.POINTER(Generator), ctypes.c_int, ctypes.c_uint32]
 lib.applySeed.argtypes = [ctypes.POINTER(Generator), ctypes.c_int, ctypes.c_uint64]
 lib.getBiomeAt.argtypes = [ctypes.POINTER(Generator), ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int]
@@ -22,208 +17,185 @@ lib.getStructurePos.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64, cty
 lib.getStructurePos.restype = ctypes.c_int
 lib.isViableStructurePos.argtypes = [ctypes.c_int, ctypes.POINTER(Generator), ctypes.c_int, ctypes.c_int, ctypes.c_uint32]
 lib.isViableStructurePos.restype = ctypes.c_int
-
 CACHE = {}
 STRUCT_CACHE = {}
-
 def get_gen(seed: int):
-    if seed not in CACHE:
-        if len(CACHE) > 6:
-            CACHE.clear()
-            STRUCT_CACHE.clear()
-        g = Generator()
-        lib.setupGenerator(ctypes.byref(g), MC_1_21, 0)
-        lib.applySeed(ctypes.byref(g), 0, ctypes.c_uint64(seed & 0xFFFFFFFFFFFFFFFF))
-        CACHE[seed] = g
-        STRUCT_CACHE[seed] = find_vanilla_structures(g, seed)
-    return CACHE[seed], STRUCT_CACHE[seed]
-
+if seed not in CACHE:
+if len(CACHE) > 6:
+CACHE.clear()
+STRUCT_CACHE.clear()
+g = Generator()
+lib.setupGenerator(ctypes.byref(g), MC_1_21, 0)
+lib.applySeed(ctypes.byref(g), 0, ctypes.c_uint64(seed & 0xFFFFFFFFFFFFFFFF))
+CACHE[seed] = g
+STRUCT_CACHE[seed] = find_vanilla_structures(g, seed)
+return CACHE[seed], STRUCT_CACHE[seed]
 def find_vanilla_structures(g, seed: int):
-    # Ищем реальные ванильные структуры в области 256x256 (регионы -1..0)
-    # ID структур в cubiomes: 1=Desert_Pyramid, 2=Jungle_Temple, 3=Swamp_Hut, 4=Igloo, 5=Village, 17=Ruined_Portal
-    found = []
-    u_seed = ctypes.c_uint64(seed & 0xFFFFFFFFFFFFFFFF)
-    for stype in (1, 2, 3, 4, 5, 17):
-        for reg_z in (-1, 0):
-            for reg_x in (-1, 0):
-                pos = Pos()
-                if lib.getStructurePos(stype, MC_1_21, u_seed, reg_x, reg_z, ctypes.byref(pos)):
-                    if -120 <= pos.x <= 120 and -120 <= pos.z <= 120:
-                        if lib.isViableStructurePos(stype, ctypes.byref(g), pos.x, pos.z, 0):
-                            found.append((stype, pos.x, pos.z))
-    return found
-
-# ID биомов Cubiomes -> (поверхность, подпочва, тип_дерева, шанс_дерева, базовая_высота, шанс_флоры)
+found = []
+u_seed = ctypes.c_uint64(seed & 0xFFFFFFFFFFFFFFFF)
+for stype in (1, 2, 3, 4, 5, 17):
+for reg_z in (-1, 0):
+for reg_x in (-1, 0):
+pos = Pos()
+if lib.getStructurePos(stype, MC_1_21, u_seed, reg_x, reg_z, ctypes.byref(pos)):
+if -120 <= pos.x <= 120 and -120 <= pos.z <= 120:
+if lib.isViableStructurePos(stype, ctypes.byref(g), pos.x, pos.z, 0):
+found.append((stype, pos.x, pos.z))
+return found
 BIOME_DATA = {
-    0:   ("SA", "SA", None,  0,  48, 30),  # ocean
-    1:   ("G",  "DR", "OAK", 4,  66, 140), # plains
-    2:   ("SA", "SA", None,  0,  67, 15),  # desert
-    3:   ("S",  "S",  "SPR", 6,  86, 40),  # windswept_hills
-    4:   ("G",  "DR", "OAK", 18, 69, 120), # forest
-    5:   ("PZ", "DR", "SPR", 18, 70, 90),  # taiga
-    6:   ("G",  "DR", "SWP", 10, 62, 130), # swamp
-    7:   ("SA", "DR", None,  0,  57, 40),  # river
-    10:  ("SN", "DR", None,  0,  49, 0),   # frozen_ocean
-    11:  ("IC", "DR", None,  0,  58, 0),   # frozen_river
-    12:  ("SN", "DR", "SPR", 3,  66, 0),   # snowy_plains
-    14:  ("MY", "DR", None,  0,  68, 20),  # mushroom_fields
-    16:  ("SA", "SA", None,  0,  63, 0),   # beach
-    21:  ("G",  "DR", "JNG", 22, 71, 220), # jungle
-    24:  ("GV", "SA", None,  0,  42, 20),  # deep_ocean
-    27:  ("G",  "DR", "BIR", 18, 68, 120), # birch_forest
-    29:  ("G",  "DR", "DRK", 22, 69, 90),  # dark_forest
-    30:  ("SN", "DR", "SPR", 14, 69, 0),   # snowy_taiga
-    32:  ("PZ", "DR", "SPR", 20, 71, 80),  # old_growth_pine_taiga
-    35:  ("G",  "DR", "ACA", 9,  68, 150), # savanna
-    37:  ("RS", "TC", None,  0,  75, 10),  # badlands
-    38:  ("OT", "TC", "OAK", 7,  78, 20),  # wooded_badlands
-    182: ("SN", "S",  None,  0,  98, 0),   # jagged_peaks
-    183: ("SN", "S",  None,  0,  95, 0),   # frozen_peaks
-    184: ("S",  "S",  None,  0,  92, 0),   # stony_peaks
-    185: ("G",  "DR", "CHR", 16, 73, 180), # cherry_grove
-    186: ("G",  "DR", "MNG", 18, 62, 120), # mangrove_swamp
+0:   ("SA", "SA", None,  0,  48, 30),
+1:   ("G",  "DR", "OAK", 4,  66, 140),
+2:   ("SA", "SA", None,  0,  67, 15),
+3:   ("S",  "S",  "SPR", 6,  86, 40),
+4:   ("G",  "DR", "OAK", 18, 69, 120),
+5:   ("PZ", "DR", "SPR", 18, 70, 90),
+6:   ("G",  "DR", "SWP", 10, 62, 130),
+7:   ("SA", "DR", None,  0,  57, 40),
+10:  ("SN", "DR", None,  0,  49, 0),
+11:  ("IC", "DR", None,  0,  58, 0),
+12:  ("SN", "DR", "SPR", 3,  66, 0),
+14:  ("MY", "DR", None,  0,  68, 20),
+16:  ("SA", "SA", None,  0,  63, 0),
+21:  ("G",  "DR", "JNG", 22, 71, 220),
+24:  ("GV", "SA", None,  0,  42, 20),
+27:  ("G",  "DR", "BIR", 18, 68, 120),
+29:  ("G",  "DR", "DRK", 22, 69, 90),
+30:  ("SN", "DR", "SPR", 14, 69, 0),
+32:  ("PZ", "DR", "SPR", 20, 71, 80),
+35:  ("G",  "DR", "ACA", 9,  68, 150),
+37:  ("RS", "TC", None,  0,  75, 10),
+38:  ("OT", "TC", "OAK", 7,  78, 20),
+182: ("SN", "S",  None,  0,  98, 0),
+183: ("SN", "S",  None,  0,  95, 0),
+184: ("S",  "S",  None,  0,  92, 0),
+185: ("G",  "DR", "CHR", 16, 73, 180),
+186: ("G",  "DR", "MNG", 18, 62, 120),
 }
-
 def hash3(ix, iy, iz, seed):
-    n = (ix * 374761393 + iy * 668265263 + iz * 2147483647 + seed * 1274126177) & 0xFFFFFFFF
-    n = ((n ^ (n >> 13)) * 1274126177) & 0xFFFFFFFF
-    return ((n ^ (n >> 16)) & 0x7FFFFFFF) / 1073741824.0 - 1.0
-
+n = (ix * 374761393 + iy * 668265263 + iz * 2147483647 + seed * 1274126177) & 0xFFFFFFFF
+n = ((n ^ (n >> 13)) * 1274126177) & 0xFFFFFFFF
+return ((n ^ (n >> 16)) & 0x7FFFFFFF) / 1073741824.0 - 1.0
 def noise3d(x, y, z, seed):
-    x0, y0, z0 = math.floor(x), math.floor(y), math.floor(z)
-    fx, fy, fz = x - x0, y - y0, z - z0
-    fx = fx * fx * (3 - 2 * fx)
-    fy = fy * fy * (3 - 2 * fy)
-    fz = fz * fz * (3 - 2 * fz)
-    def l(a, b, t): return a + t * (b - a)
-    x00 = l(hash3(x0, y0, z0, seed), hash3(x0 + 1, y0, z0, seed), fx)
-    x10 = l(hash3(x0, y0 + 1, z0, seed), hash3(x0 + 1, y0 + 1, z0, seed), fx)
-    x01 = l(hash3(x0, y0, z0 + 1, seed), hash3(x0 + 1, y0, z0 + 1, seed), fx)
-    x11 = l(hash3(x0, y0 + 1, z0 + 1, seed), hash3(x0 + 1, y0 + 1, z0 + 1, seed), fx)
-    return l(l(x00, x10, fy), l(x01, x11, fy), fz)
-
+x0, y0, z0 = math.floor(x), math.floor(y), math.floor(z)
+fx, fy, fz = x - x0, y - y0, z - z0
+fx = fx * fx * (3 - 2 * fx)
+fy = fy * fy * (3 - 2 * fy)
+fz = fz * fz * (3 - 2 * fz)
+def l(a, b, t):
+return a + t * (b - a)
+x00 = l(hash3(x0, y0, z0, seed), hash3(x0 + 1, y0, z0, seed), fx)
+x10 = l(hash3(x0, y0 + 1, z0, seed), hash3(x0 + 1, y0 + 1, z0, seed), fx)
+x01 = l(hash3(x0, y0, z0 + 1, seed), hash3(x0 + 1, y0, z0 + 1, seed), fx)
+x11 = l(hash3(x0, y0 + 1, z0 + 1, seed), hash3(x0 + 1, y0 + 1, z0 + 1, seed), fx)
+return l(l(x00, x10, fy), l(x01, x11, fy), fz)
 def sample_anchor_height(g, ax, az):
-    total = 0.0
-    for dz in (-12, -6, 0, 6, 12):
-        for dx in (-12, -6, 0, 6, 12):
-            bid = lib.getBiomeAt(ctypes.byref(g), 1, ax + dx, 64, az + dz)
-            total += BIOME_DATA.get(bid, ("G", "DR", "OAK", 6, 67, 100))[4]
-    return total / 25.0
-
+total = 0.0
+for dz in (-12, -6, 0, 6, 12):
+for dx in (-12, -6, 0, 6, 12):
+bid = lib.getBiomeAt(ctypes.byref(g), 1, ax + dx, 64, az + dz)
+total += BIOME_DATA.get(bid, ("G", "DR", "OAK", 6, 67, 100))[4]
+return total / 25.0
 def set_cell(grid, lx, y, lz, code, only_air=False):
-    if 0 <= lx < 16 and 0 <= lz < 16 and -64 <= y <= 119:
-        if not only_air or grid[lz][lx][y + 64] == "A":
-            grid[lz][lx][y + 64] = code
-
+if 0 <= lx < 16 and 0 <= lz < 16 and -64 <= y <= 119:
+if not only_air or grid[lz][lx][y + 64] == "A":
+grid[lz][lx][y + 64] = code
 def place_tree(grid, lx, lz, h, ttype, rng):
-    if ttype in ("OAK", "BIR", "SWP"):
-        log = "BL" if ttype == "BIR" else "OL"
-        leaf = "BV" if ttype == "BIR" else "OV"
-        th = rng.randint(4, 6)
-        for dy in range(th - 2, th + 2):
-            rad = 2 if dy <= th - 1 else 1
-            for dz in range(-rad, rad + 1):
-                for dx in range(-rad, rad + 1):
-                    if rad == 2 and abs(dx) == 2 and abs(dz) == 2 and (dy == th - 1 or rng.random() < 0.5):
-                        continue
-                    set_cell(grid, lx + dx, h + dy, lz + dz, leaf, only_air=True)
-        for dy in range(1, th + 1):
-            set_cell(grid, lx, h + dy, lz, log)
-
-    elif ttype == "SPR":
-        th = rng.randint(6, 9)
-        for dy in range(2, th + 2):
-            rad = 2 if dy in (3, 4, 6) else (1 if dy < th + 1 else 0)
-            for dz in range(-rad, rad + 1):
-                for dx in range(-rad, rad + 1):
-                    if abs(dx) + abs(dz) <= rad + 1 and not (rad == 2 and abs(dx) == 2 and abs(dz) == 2):
-                        set_cell(grid, lx + dx, h + dy, lz + dz, "SV", only_air=True)
-        for dy in range(1, th + 1):
-            set_cell(grid, lx, h + dy, lz, "SL")
-
-    elif ttype == "ACA":
-        th = rng.randint(5, 6)
-        for dy in range(1, th):
-            set_cell(grid, lx, h + dy, lz, "AL")
-        ox, oz = rng.choice([(1, 0), (-1, 0), (0, 1), (0, -1)])
-        set_cell(grid, lx + ox, h + th, lz + oz, "AL")
-        for dz in range(-2, 3):
-            for dx in range(-2, 3):
-                if abs(dx) + abs(dz) <= 3:
-                    set_cell(grid, lx + ox + dx, h + th + 1, lz + oz + dz, "AV", only_air=True)
-        for dz in range(-1, 2):
-            for dx in range(-1, 2):
-                set_cell(grid, lx + ox + dx, h + th + 2, lz + oz + dz, "AV", only_air=True)
-
-    elif ttype == "CHR":
-        th = rng.randint(5, 7)
-        for dy in range(1, th + 1):
-            set_cell(grid, lx, h + dy, lz, "CLG")
-        for dy in range(th - 1, th + 3):
-            rad = 2 if dy <= th + 1 else 1
-            for dz in range(-rad, rad + 1):
-                for dx in range(-rad, rad + 1):
-                    if abs(dx) + abs(dz) <= rad + 1:
-                        set_cell(grid, lx + dx, h + dy, lz + dz, "CLV", only_air=True)
-
-    elif ttype == "DRK":
-        th = rng.randint(6, 8)
-        for dy in range(th - 1, th + 2):
-            rad = 3 if dy <= th else 2
-            for dz in range(-rad, rad + 1):
-                for dx in range(-rad, rad + 1):
-                    if abs(dx) + abs(dz) <= rad + 1:
-                        set_cell(grid, lx + dx, h + dy, lz + dz, "DV", only_air=True)
-        for dy in range(1, th + 1):
-            for dz in (0, 1):
-                for dx in (0, 1):
-                    set_cell(grid, lx + dx, h + dy, lz + dz, "DL")
-
-    elif ttype in ("JNG", "MNG"):
-        log = "ML" if ttype == "MNG" else "JL"
-        leaf = "MV" if ttype == "MNG" else "JV"
-        th = rng.randint(6, 10)
-        for dy in range(th - 1, th + 2):
-            rad = 2 if dy <= th else 1
-            for dz in range(-rad, rad + 1):
-                for dx in range(-rad, rad + 1):
-                    if abs(dx) + abs(dz) <= rad + 1:
-                        set_cell(grid, lx + dx, h + dy, lz + dz, leaf, only_air=True)
-        for dy in range(1, th + 1):
-            set_cell(grid, lx, h + dy, lz, log)
-
-def place_structures_in_chunk(grid, surf_h, wx0, wz0, structures, seed):
-    for stype, sx, sz in structures:
-        # Проверяем, пересекается ли область структуры (+-8 блоков) с текущим чанком
-        if not (wx0 - 8 <= sx <= wx0 + 23 and wz0 - 8 <= sz <= wz0 + 23):
-            continue
-
-        if stype == 17:  # Ruined Portal
-            for dz in range(-3, 4):
-                for dx in range(-3, 4):
-                    lx, lz = sx + dx - wx0, sz + dz - wz0
-                    if 0 <= lx < 16 and 0 <= lz < 16:
-                        h = surf_h[lz][lx]
-                        mat = "MG" if (dx + dz) % 3 == 0 else "NR"
-                        set_cell(grid, lx, h, lz, mat)
-            # Арка портала
-            cx_l, cz_l = sx - wx0, sz - wz0
-            if 0 <= cx_l < 16 and 0 <= cz_l < 16:
-                bh = surf_h[cz_l][cx_l]
-                for dx in range(-1, 3):
-                    for dy in range(1, 6):
-                        if dx in (-1, 2) or dy in (1, 5):
-                            blk = "COB" if (dx + dy) % 3 == 0 else "OB"
-                            set_cell(grid, cx_l + dx, bh + dy, cz_l, blk)
-                        else:
-                            set_cell(grid, cx_l + dx, bh + dy, cz_l, "A")
-                set_cell(grid, cx_l + 3, bh + 1, cz_l, "GB")
-
-set_cell(grid, cx_l - 2, bh + 1, cz_l, "CH")
-elif stype == 5:  # Village House
+if ttype in ("OAK", "BIR", "SWP"):
+log = "BL" if ttype == "BIR" else "OL"
+leaf = "BV" if ttype == "BIR" else "OV"
+th = rng.randint(4, 6)
+for dy in range(th - 2, th + 2):
+rad = 2 if dy <= th - 1 else 1
+for dz in range(-rad, rad + 1):
+for dx in range(-rad, rad + 1):
+if rad == 2 and abs(dx) == 2 and abs(dz) == 2 and (dy == th - 1 or rng.random() < 0.5):
+continue
+set_cell(grid, lx + dx, h + dy, lz + dz, leaf, only_air=True)
+for dy in range(1, th + 1):
+set_cell(grid, lx, h + dy, lz, log)
+elif ttype == "SPR":
+th = rng.randint(6, 9)
+for dy in range(2, th + 2):
+rad = 2 if dy in (3, 4, 6) else (1 if dy < th + 1 else 0)
+for dz in range(-rad, rad + 1):
+for dx in range(-rad, rad + 1):
+if abs(dx) + abs(dz) <= rad + 1 and not (rad == 2 and abs(dx) == 2 and abs(dz) == 2):
+set_cell(grid, lx + dx, h + dy, lz + dz, "SV", only_air=True)
+for dy in range(1, th + 1):
+set_cell(grid, lx, h + dy, lz, "SL")
+elif ttype == "ACA":
+th = rng.randint(5, 6)
+for dy in range(1, th):
+set_cell(grid, lx, h + dy, lz, "AL")
+ox, oz = rng.choice([(1, 0), (-1, 0), (0, 1), (0, -1)])
+set_cell(grid, lx + ox, h + th, lz + oz, "AL")
+for dz in range(-2, 3):
+for dx in range(-2, 3):
+if abs(dx) + abs(dz) <= 3:
+set_cell(grid, lx + ox + dx, h + th + 1, lz + oz + dz, "AV", only_air=True)
+for dz in range(-1, 2):
+for dx in range(-1, 2):
+set_cell(grid, lx + ox + dx, h + th + 2, lz + oz + dz, "AV", only_air=True)
+elif ttype == "CHR":
+th = rng.randint(5, 7)
+for dy in range(1, th + 1):
+set_cell(grid, lx, h + dy, lz, "CLG")
+for dy in range(th - 1, th + 3):
+rad = 2 if dy <= th + 1 else 1
+for dz in range(-rad, rad + 1):
+for dx in range(-rad, rad + 1):
+if abs(dx) + abs(dz) <= rad + 1:
+set_cell(grid, lx + dx, h + dy, lz + dz, "CLV", only_air=True)
+elif ttype == "DRK":
+th = rng.randint(6, 8)
+for dy in range(th - 1, th + 2):
+rad = 3 if dy <= th else 2
+for dz in range(-rad, rad + 1):
+for dx in range(-rad, rad + 1):
+if abs(dx) + abs(dz) <= rad + 1:
+set_cell(grid, lx + dx, h + dy, lz + dz, "DV", only_air=True)
+for dy in range(1, th + 1):
+for dz in (0, 1):
+for dx in (0, 1):
+set_cell(grid, lx + dx, h + dy, lz + dz, "DL")
+elif ttype in ("JNG", "MNG"):
+log = "ML" if ttype == "MNG" else "JL"
+leaf = "MV" if ttype == "MNG" else "JV"
+th = rng.randint(6, 10)
+for dy in range(th - 1, th + 2):
+rad = 2 if dy <= th else 1
+for dz in range(-rad, rad + 1):
+for dx in range(-rad, rad + 1):
+if abs(dx) + abs(dz) <= rad + 1:
+set_cell(grid, lx + dx, h + dy, lz + dz, leaf, only_air=True)
+for dy in range(1, th + 1):
+set_cell(grid, lx, h + dy, lz, log)
+def place_structures_in_chunk(grid, surf_h, wx0, wz0, structures):
+for stype, sx, sz in structures:
+if not (wx0 - 8 <= sx <= wx0 + 23 and wz0 - 8 <= sz <= wz0 + 23):
+continue
 cx_l, cz_l = sx - wx0, sz - wz0
-if 0 <= cx_l < 16 and 0 <= cz_l < 16:
+if not (0 <= cx_l < 16 and 0 <= cz_l < 16):
+continue
 bh = surf_h[cz_l][cx_l]
+if stype == 17:
+for dz in range(-3, 4):
+for dx in range(-3, 4):
+lx, lz = cx_l + dx, cz_l + dz
+if 0 <= lx < 16 and 0 <= lz < 16:
+h = surf_h[lz][lx]
+mat = "MG" if (dx + dz) % 3 == 0 else "NR"
+set_cell(grid, lx, h, lz, mat)
+for dx in range(-1, 3):
+for dy in range(1, 6):
+if dx in (-1, 2) or dy in (1, 5):
+blk = "COB" if (dx + dy) % 3 == 0 else "OB"
+set_cell(grid, cx_l + dx, bh + dy, cz_l, blk)
+else:
+set_cell(grid, cx_l + dx, bh + dy, cz_l, "A")
+set_cell(grid, cx_l + 3, bh + 1, cz_l, "GB")
+set_cell(grid, cx_l - 2, bh + 1, cz_l, "CH")
+elif stype == 5:
 for dz in range(-2, 3):
 for dx in range(-2, 3):
 set_cell(grid, cx_l + dx, bh, cz_l + dz, "CB")
@@ -241,10 +213,7 @@ set_cell(grid, cx_l + dx, bh + dy, cz_l + dz, "A")
 set_cell(grid, cx_l + dx, bh + 4, cz_l + dz, "PLK")
 set_cell(grid, cx_l + 1, bh + 1, cz_l + 1, "CH")
 set_cell(grid, cx_l - 1, bh + 1, cz_l + 1, "CRF")
-elif stype == 1:  # Desert Pyramid
-cx_l, cz_l = sx - wx0, sz - wz0
-if 0 <= cx_l < 16 and 0 <= cz_l < 16:
-bh = surf_h[cz_l][cx_l]
+elif stype == 1:
 for step_y in range(0, 6):
 rad = 6 - step_y
 for dz in range(-rad, rad + 1):
@@ -290,7 +259,6 @@ for y in range(-63, 0):
 col[y + 64] = "D"
 for y in range(0, h - 3):
 col[y + 64] = "S"
-# Подземные жилы пород и всех руд
 for y in range(-60, h - 4):
 vn = noise3d(wx * 0.09, y * 0.09, wz * 0.09, seed + 444)
 if y >= 0:
@@ -320,7 +288,6 @@ col[y + 64] = "CO"
 for y in range(h - 3, h):
 col[y + 64] = sub
 col[h + 64] = surf
-# Вода и подводная растительность
 if h < 62:
 for y in range(h + 1, 63):
 col[y + 64] = "W"
@@ -329,7 +296,6 @@ col[62 + 64] = "IC"
 elif h + 1 < 62 and rng.randint(1, 1000) <= flora_chance:
 col[h + 1 + 64] = "SGR"
 else:
-# Наземная флора: трава, цветы, кактусы, тростник
 if surf == "SA" and biome_id == 2 and rng.randint(1, 1000) <= 12:
 for cy in range(1, rng.randint(2, 3) + 1):
 if h + cy < 118:
@@ -344,7 +310,6 @@ elif fl_roll <= 98:
 col[h + 1 + 64] = "POP"
 else:
 col[h + 1 + 64] = "PMP"
-# 3D-пещеры и карстовые гроты
 grot = noise3d(wx * 0.018, 0, wz * 0.018, seed + 9127)
 if grot > 0.15:
 dome = round((grot - 0.15) * 24)
@@ -371,7 +336,7 @@ if rng.randint(1, 1000) <= tree_chance:
 tree_spots.append((lx, lz, h, tree_type))
 for lx, lz, h, ttype in tree_spots:
 place_tree(grid, lx, lz, h, ttype, rng)
-place_structures_in_chunk(grid, surf_h, wx0, wz0, structures, seed)
+place_structures_in_chunk(grid, surf_h, wx0, wz0, structures)
 return grid
 @app.get("/")
 @app.get("/ping")
@@ -399,4 +364,3 @@ start_y = idx - 64
 if cur != "A":
 segments.append([wx, wz, start_y, 119, cur])
 return {"cx": cx, "cz": cz, "z0": z0, "z1": z1, "segs": segments}
-
